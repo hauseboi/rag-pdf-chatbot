@@ -97,8 +97,8 @@ def rag_response(user_query, collection_name)->str:
             return "I couldn't find relevant information."
         
         chunks = []
-        docs = results['documents'][0] #type: ignore
-        metas = results['metadatas'][0] #type: ignore
+        docs = all_data['documents'] #type: ignore
+        metas = all_data['metadatas'] #type: ignore
 
         for doc,meta in zip(docs,metas):
             page = meta.get('page', '?')  #if page not found then returns ?

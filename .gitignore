@@ -28,4 +28,5 @@ data/
 /node_modules
 
 notes_mistakes.txt
-ui_improvements.txt
+README.md
+documentation.txt

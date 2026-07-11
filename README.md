@@ -110,3 +110,5 @@ basicrag/
 4. Ask questions! Due to it being a RAG application, queries on specific details work best, however you can also request summaries ("Summarize this document") or exhaustive lists ("Find all mentions of X").
 
 
+
+

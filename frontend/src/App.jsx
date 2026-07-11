@@ -1,4 +1,4 @@
-import React, { useState,useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import './index.css'
 import ReactMarkdown from 'react-markdown';
 import ReactDOM from 'react-dom/client';
@@ -16,7 +16,7 @@ const BASE_URL = "http://127.0.0.1:8000";
 
 function AnswerWithFigures({ text }) {
   const parts = [];
-  
+
   // 2. State to track which image is currently maximized (null if none)
   const [selectedImage, setSelectedImage] = useState(null);
 
@@ -34,7 +34,7 @@ function AnswerWithFigures({ text }) {
     parts.push({ type: "image", filename: extractedFilename });
     lastIndex = match.index + match[0].length;
   }
-  
+
   if (lastIndex < text.length) {
     parts.push({ type: "text", content: text.slice(lastIndex) });
   }
@@ -55,7 +55,7 @@ function AnswerWithFigures({ text }) {
                 alt={part.filename}
                 className="w-full object-contain max-h-96 transition-transform duration-300 ease-in-out group-hover:scale-[1.02]"
                 onError={(e) => {
-                  e.target.onerror = null; 
+                  e.target.onerror = null;
                   e.target.src = "https://placehold.co/600x400?text=Image+Asset+Missing";
                 }}
               />
@@ -66,9 +66,9 @@ function AnswerWithFigures({ text }) {
                 </span>
               </div>
             </div>
-            
+
             <div className="text-xs font-mono text-gray-500 px-3 py-2 border-t border-gray-200 dark:border-gray-700">
-               {part.filename.replace(".png", "")}
+              {part.filename.replace(".png", "")}
             </div>
           </div>
         )
@@ -78,12 +78,12 @@ function AnswerWithFigures({ text }) {
       {/* 4. THE MODAL (Lightbox) - Conditional Rendering */}
       {/* ============================================================ */}
       {selectedImage && (
-        <div 
+        <div
           className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-6 backdrop-blur-sm animate-fadeIn"
           onClick={() => setSelectedImage(null)} // Close when clicking background
         >
           {/* Close Button (Top Right) */}
-          <button 
+          <button
             className="absolute top-6 right-6 text-white/70 hover:text-white text-3xl font-bold transition p-2"
             onClick={() => setSelectedImage(null)}
           >
@@ -98,7 +98,7 @@ function AnswerWithFigures({ text }) {
             onClick={(e) => e.stopPropagation()} // Prevent closing when clicking the image itself
           />
         </div>
-         
+
       )}
     </div>
   );
@@ -118,50 +118,98 @@ function App() {
 
   //for downloading pdf links off the net
   const handleManualSelect = async (url, title) => {
-  setIsUploading(true);
-  const toastId = toast.loading('📥 Downloading manual...');
+    setIsUploading(true);
+    const toastId = toast.loading('📥 Initializing download...');
 
-  try {
-    const response = await fetch(`http://localhost:8000/api/download?url=${encodeURIComponent(url)}`);
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Download failed');
+    try {
+      const response = await fetch(`http://localhost:8000/api/download?url=${encodeURIComponent(url)}`);
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+
+        buffer = lines.pop(); // keep the last incomplete chunk in the buffer
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+
+          try {
+            const event = JSON.parse(line);
+
+            if (event.status === 'progress') {
+              toast.loading(`📥 ${event.message}`, { id: toastId });
+            } else if (event.status === 'error') {
+              if ((event.status_code === 403 || event.status_code === 404) && event.detail && event.detail.url) {
+                const toastTitle = event.status_code === 403
+                  ? "Human Verification Required"
+                  : "Automated Extraction Failed";
+
+                toast.error(
+                  (t) => (
+                    <span className="flex flex-col gap-2 text-sm">
+                      <b>{toastTitle}</b>￼Search
+                      <a href={event.detail.url} target="_blank" rel="noreferrer" className="text-blue-500 underline break-all">
+                        Click here to download manually
+                      </a>
+                      <span>Then drag-and-drop the file here.</span>
+                      <button onClick={() => toast.dismiss(t.id)} className="bg-gray-200 dark:bg-gray-700 px-2 py-1 rounded mt-1 text-xs w-max">Dismiss</button>
+                    </span>
+                  ),
+                  { id: toastId, duration: 10000 }
+                );
+                setIsUploading(false);
+                return;
+              }
+              const errMsg = event.detail?.message || event.message || 'Download failed';
+              throw new Error(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
+            } else if (event.status === 'complete') {
+              setSessionId(event.session_id);
+              setCollectionName(event.collection_name);
+              setFileTitle(event.display_title);
+              setMessages([]);
+              setHistoryKey(k => k + 1);
+              setSearchResults([]);
+              toast.success(`${event.display_title} ready!`, { id: toastId });
+            }
+          } catch (e) {
+            if (e.message !== "Unexpected end of JSON input") {
+              throw e;
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('❌ ' + err.message, { id: toastId });
+    } finally {
+      setIsUploading(false);
     }
-    const data = await response.json();
-    
-    setSessionId(data.session_id);
-    setCollectionName(data.collection_name);
-    setFileTitle(data.display_title);
-    setMessages([]);
-    setHistoryKey(k => k + 1);
-    setSearchResults([]);
-    
-    toast.success(`${data.display_title} ready!`, { id: toastId });
-  } catch (err) {
-    console.error(err);
-    toast.error('❌ ' + err.message, { id: toastId });
-  } finally {
-    setIsUploading(false);
-  }
-};
+  };
 
 
-const handlePDFUpload = async (rawFile) => {
-  setIsUploading(true);
-  const toastId = toast.loading('Uploading and indexing...');
+  const handlePDFUpload = async (rawFile) => {
+    setIsUploading(true);
+    const toastId = toast.loading('Uploading and indexing...');
 
-  try {
-    // ... existing code
-    const data = await response.json();
-    // ... set state
-    toast.success(`${data.display_title} indexed!`, { id: toastId });
-  } catch (err) {
-    console.error(err);
-    toast.error(err.message, { id: toastId });
-  } finally {
-    setIsUploading(false);
-  }
-};
+    try {
+      // ... existing code
+      const data = await response.json();
+      // ... set state
+      toast.success(`${data.display_title} indexed!`, { id: toastId });
+    } catch (err) {
+      console.error(err);
+      toast.error(err.message, { id: toastId });
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   const handleSessionSelect = (session) => {
     setSessionId(session.id);
@@ -172,96 +220,99 @@ const handlePDFUpload = async (rawFile) => {
 
 
 
-const handleQuestionSubmit = async (userQuestion) => {
-  setIsSearching(true);
-  const toastId = toast.loading('🔍 Searching manual...');
+  const handleQuestionSubmit = async (userQuestion) => {
+    setIsSearching(true);
+    const toastId = toast.loading('🔍 Searching manual...');
 
-  try {
-    const response = await fetch('http://localhost:8000/api/ask', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    try {
+      const response = await fetch('http://localhost:8000/api/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          question: userQuestion,
+          session_id: sessionId,
+          collection_name: collectionName,
+          pdf_name: fileTitle
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('Vector database lookup query failed.');
+      }
+
+      const data = await response.json();
+      toast.success('✅ Answer ready!', { id: toastId });
+
+      setMessages(prev => [...prev, {
         question: userQuestion,
-        session_id: sessionId,
-        collection_name: collectionName,
-        pdf_name: fileTitle
-      })
-    });
+        answer: String(data.answer || 'No answer returned.')
+      }]);
 
-    if (!response.ok) {
-      throw new Error('Vector database lookup query failed.');
+    } catch (err) {
+      console.error(err);
+      toast.error('❌ ' + err.message, { id: toastId });
+      setMessages(prev => [...prev, {
+        question: userQuestion,
+        answer: String(err.message || 'Failed to retrieve response from the vector database.')
+      }]);
+    } finally {
+      setIsSearching(false);
     }
-
-    const data = await response.json();
-    toast.success('✅ Answer ready!', { id: toastId });
-
-    setMessages(prev => [...prev, {
-      question: userQuestion,
-      answer: String(data.answer || 'No answer returned.')
-    }]);
-
-  } catch (err) {
-    console.error(err);
-    toast.error('❌ ' + err.message, { id: toastId });
-    setMessages(prev => [...prev, {
-      question: userQuestion,
-      answer: String(err.message || 'Failed to retrieve response from the vector database.')
-    }]);
-  } finally {
-    setIsSearching(false);
-  }
-};
+  };
 
 
 
 
   return (
-  <div className="flex h-screen bg-gray-100 dark:bg-gray-900">
-    {/* Sidebar - fixed width */}
-    <Sidebar
-      key={historyKey}
-      onSessionSelect={handleSessionSelect}
-      activeSessionId={sessionId}
-    />
+    <div className="flex h-screen bg-gray-100 dark:bg-gray-900">
+      {/* Sidebar - fixed width */}
+      <Sidebar
+        key={historyKey}
+        onSessionSelect={handleSessionSelect}
+        activeSessionId={sessionId}
+      />
 
-    {/* Main content area */}
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Top bar with file drop zone */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 p-4">
-        <Header fileTitle={fileTitle} />
-        <div className="mt-3">
-          <FileDrop onFileSelected={handlePDFUpload} isUploading={isUploading} fileTitle={fileTitle} />
-        </div>
-        
+      {/* Main content area */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {/* Top bar with file drop zone */}
+        <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 p-4">
+          <Header fileTitle={fileTitle} />
+          <div className="mt-3">
+            <FileDrop onFileSelected={handlePDFUpload} isUploading={isUploading} fileTitle={fileTitle} />
+          </div>
+
           {/* Download Button - only show if a file is loaded */}
           {fileTitle !== 'No Document Uploaded' && (
-            <a
-              href={`http://localhost:8000/api/pdf/${encodeURIComponent(fileTitle)}`}
-              download
-              className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-lg transition-colors shadow-sm flex-shrink-0"
-            >
-              {/* Simple Download Icon (SVG) */}
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-              </svg>
-              Download PDF
-            </a>
+            <div className="flex justify-start mt-3 mb-2">
+              <a
+                href={`http://localhost:8000/api/pdf/${encodeURIComponent(fileTitle)}`}
+                download
+                className="group relative flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white text-sm font-semibold rounded-xl transition-all duration-300 shadow-md hover:shadow-lg hover:-translate-y-0.5 overflow-hidden flex-shrink-0"
+              >
+                {/* Glow effect */}
+                <div className="absolute inset-0 bg-white/20 w-full transform -skew-x-12 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-out" />
+                <svg className="w-5 h-5 transition-transform duration-300 group-hover:scale-110 group-hover:-translate-y-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span>Download Original PDF</span>
+              </a>
+            </div>
           )}
-          
-        <ManualSearch onResults={setSearchResults} onSelect={handleManualSelect} isDownloading={isUploading}/>
-      </div>
+
+          <ManualSearch onResults={setSearchResults} onSelect={handleManualSelect} isDownloading={isUploading} />
+        </div>
 
 
 
 
-      {/* Main viewport - scrollable */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {/* Main viewport - scrollable */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
 
-        {/* Chat messages layout streams seamlessly right below the search cards */}
+          {/* Chat messages layout streams seamlessly right below the search cards */}
 
 
 
-        {isUploading ? (
+          {isUploading ? (
             // Show processing skeleton
             <div className="flex flex-col items-center justify-center h-full space-y-4">
               <Skeleton circle width={64} height={64} />
@@ -272,46 +323,46 @@ const handleQuestionSubmit = async (userQuestion) => {
                 <Skeleton height={80} />
               </div>
             </div>
-        ):messages.length === 0 ? (
-          /* Show this prompt placeholder only if there are no search cards either */
-          searchResults.length === 0 && (
-            <div className="flex items-center justify-center h-full text-gray-400 dark:text-gray-500">
-              <p className="text-center">Ready? Ask away!</p>
-            </div>
-          )
-        ) : (
-          messages.map((msg, i) => (
-            <div key={i} className="space-y-3">
-              {/* User message */}
-              <div className="flex justify-end">
-                <div className="max-w-[75%] bg-blue-500 text-white rounded-2xl rounded-br-none px-4 py-2 shadow-sm">
-                  <p className="text-sm font-medium">You</p>
-                  <p className="text-sm">{msg.question}</p>
+          ) : messages.length === 0 ? (
+            /* Show this prompt placeholder only if there are no search cards either */
+            searchResults.length === 0 && (
+              <div className="flex items-center justify-center h-full text-gray-400 dark:text-gray-500">
+                <p className="text-center">Ready? Ask away!</p>
+              </div>
+            )
+          ) : (
+            messages.map((msg, i) => (
+              <div key={i} className="space-y-3">
+                {/* User message */}
+                <div className="flex justify-end">
+                  <div className="max-w-[75%] bg-blue-500 text-white rounded-2xl rounded-br-none px-4 py-2 shadow-sm">
+                    <p className="text-sm font-medium">You</p>
+                    <p className="text-sm">{msg.question}</p>
+                  </div>
+                </div>
+                {/* Bot message */}
+                <div className="flex justify-start">
+                  <div className="max-w-[85%] bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 rounded-2xl rounded-bl-none px-4 py-2 shadow-sm">
+                    <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">RAG Bot</p>
+                    <ReactMarkdown>{msg.answer}</ReactMarkdown>
+                  </div>
                 </div>
               </div>
-              {/* Bot message */}
-              <div className="flex justify-start">
-                <div className="max-w-[85%] bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-200 rounded-2xl rounded-bl-none px-4 py-2 shadow-sm">
-                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">RAG Bot</p>
-                  <ReactMarkdown>{msg.answer}</ReactMarkdown>  
-                </div>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+            ))
+          )}
+        </div>
 
-      {/* Query bar - sticky bottom */}
-      <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 p-4">
-        <QueryBar
-          onSubmitQuestion={handleQuestionSubmit}
-          isReady={!!collectionName}
-          isLoading={isSearching}
-        />
+        {/* Query bar - sticky bottom */}
+        <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 p-4">
+          <QueryBar
+            onSubmitQuestion={handleQuestionSubmit}
+            isReady={!!collectionName}
+            isLoading={isSearching}
+          />
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
 }
 
 export default App;

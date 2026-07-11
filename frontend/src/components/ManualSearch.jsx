@@ -70,17 +70,17 @@ export default function ManualSearch({ onResults, onSelect, isDownloading }) {
 
           {loading ? (
             // 🔹 Skeleton placeholders
-              <div className="animate-pulse">
-                <ul className="space-y-2">
-                  {[1, 2, 3].map((i) => (
-                    <li key={i} className="flex items-center gap-3 p-2">
-                      <Skeleton circle width={24} height={24} />
-                      <Skeleton width="60%" height={20} />
-                      <Skeleton width="15%" height={16} className="ml-auto" />
-                    </li>
-                  ))}
-                </ul>
-              </div>
+            <div className="animate-pulse">
+              <ul className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <li key={i} className="flex items-center gap-3 p-2">
+                    <Skeleton circle width={24} height={24} />
+                    <Skeleton width="60%" height={20} />
+                    <Skeleton width="15%" height={16} className="ml-auto" />
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : (
             // 🔹 Real results
             <ul className="space-y-2">
